@@ -47,6 +47,14 @@ teardown_file() {
     assert_output --partial "assigning random password:"
 }
 
+# ---- Gravity database -------------------------------------------------------
+
+@test "Default adlist is added to the gravity database on a fresh volume" {
+    run docker exec "$CONTAINER" sh -c 'pihole-FTL sqlite3 /etc/pihole/gravity.db "SELECT address FROM adlist;"'
+    assert_success
+    assert_output "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+}
+
 # ---- Container services -----------------------------------------------------
 
 @test "crond is running" {

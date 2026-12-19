@@ -99,14 +99,15 @@ migrate_gravity() {
     echo "  [i] Gravity migration checks"
     gravityDBfile=$(getFTLConfigValue files.gravity)
 
-    if [[ ! -f /etc/pihole/adlists.list ]]; then
-        echo "  [i] No adlist file found, creating one with a default blocklist"
-        echo "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts" >/etc/pihole/adlists.list
-    fi
-
     if [ ! -f "${gravityDBfile}" ]; then
         echo "  [i] ${gravityDBfile} does not exist (Likely due to a fresh volume). This is a required file for Pi-hole to operate."
-        echo "  [i] Gravity will now be run to create the database"
+        echo "  [i] Creating the gravity database and adding the default blocklist"
+        # Core no longer reads /etc/pihole/adlists.list, so the default adlist
+        # has to be added to the database directly (as the Core installer does).
+        # Call gravity.sh directly: "pihole -g" passes -g on, which breaks --addadlist's argument shifting
+        /opt/pihole/gravity.sh --newdb
+        /opt/pihole/gravity.sh --addadlist "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+        echo "  [i] Gravity will now be run to populate the database"
         pihole -g
     else
         echo "  [i] Existing gravity database found - schema will be upgraded if necessary"
