@@ -49,6 +49,14 @@ teardown_file() {
     docker exec "$CONTAINER" rm -f /root/canary /var/log/pihole/pihole_updateGravity.log
 }
 
+@test "The gravity cron job keeps the container environment" {
+    # Gravity's downloads need e.g. http_proxy, run printenv in its place
+    docker exec -e http_proxy=http://proxy.invalid:3128 "$CONTAINER" sh -c 'eval "$(crontab -l | grep updateGravity | sed -E "s/^([^ ]+ +){5}//; s/pihole updateGravity/printenv http_proxy/")"'
+    run docker exec "$CONTAINER" cat /var/log/pihole/pihole_updateGravity.log
+    assert_output "http://proxy.invalid:3128"
+    docker exec "$CONTAINER" rm -f /var/log/pihole/pihole_updateGravity.log
+}
+
 # ---- Web password setup -----------------------------------------------------
 
 @test "Random password is assigned on fresh start" {
