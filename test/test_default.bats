@@ -39,6 +39,24 @@ teardown_file() {
     assert_success
 }
 
+@test "The gravity cron job does not write through a symlink in /var/log/pihole" {
+    docker exec "$CONTAINER" sh -c 'echo canary > /root/canary && chmod 0600 /root/canary'
+    docker exec -u pihole "$CONTAINER" ln -sf /root/canary /var/log/pihole/pihole_updateGravity.log
+    # Run the installed line as crond does, i.e., as root
+    docker exec "$CONTAINER" sh -c 'eval "$(crontab -l | grep updateGravity | sed -E "s/^([^ ]+ +){5}//")"' || true
+    run docker exec "$CONTAINER" cat /root/canary
+    assert_output "canary"
+    docker exec "$CONTAINER" rm -f /root/canary /var/log/pihole/pihole_updateGravity.log
+}
+
+@test "The gravity cron job keeps the container environment" {
+    # Gravity's downloads need e.g. http_proxy, run printenv in its place
+    docker exec -e http_proxy=http://proxy.invalid:3128 "$CONTAINER" sh -c 'eval "$(crontab -l | grep updateGravity | sed -E "s/^([^ ]+ +){5}//; s/pihole updateGravity/printenv http_proxy/")"'
+    run docker exec "$CONTAINER" cat /var/log/pihole/pihole_updateGravity.log
+    assert_output "http://proxy.invalid:3128"
+    docker exec "$CONTAINER" rm -f /var/log/pihole/pihole_updateGravity.log
+}
+
 # ---- Web password setup -----------------------------------------------------
 
 @test "Random password is assigned on fresh start" {
