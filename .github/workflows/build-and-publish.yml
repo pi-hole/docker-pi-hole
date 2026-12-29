@@ -2,6 +2,7 @@ name: Build Image and Publish
 on:
   schedule:
     - cron: "0 5 * * *"
+  workflow_dispatch:
   push:
     branches:
       - development
@@ -12,11 +13,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   components_branch: ${{ github.event_name == 'release' && 'master' || 'development' }}
 
 jobs:
   test:
+    name: test (${{ matrix.platform }})
     if: github.event_name == 'pull_request'
     runs-on: ${{ startsWith(matrix.platform, 'linux/arm') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
@@ -30,19 +36,37 @@ jobs:
           - linux/arm64
           - linux/riscv64
     env:
-      CI_ARCH: ${{ matrix.platform }}
+      CIPLATFORM: ${{ matrix.platform }}
     steps:
       - name: Checkout Repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@96fe6ef7f33517b61c61be40b68a1882f3264fb8 #v4.2.0
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 #v4.4.0
 
       - name: Test
-        run: CIPLATFORM=${{ env.CI_ARCH }} bash test/run.sh
+        run: bash test/run.sh
+
+  # Scheduled runs always start on the default branch, but the nightly image
+  # has to be built from the development Dockerfile to match its components.
+  nightly:
+    name: Dispatch nightly build
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-slim
+    permissions:
+      actions: write # to dispatch this workflow on the development branch
+    steps:
+      - run: gh workflow run build-and-publish.yml --ref development
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   build-prepare:
-    runs-on: ubuntu-24.04
+    name: build-prepare
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-slim
     outputs:
       components_branch: ${{ env.components_branch }}
     steps:
@@ -50,7 +74,8 @@ jobs:
       - run: echo "Exposing env vars for reusable workflow"
 
   build:
-    uses: docker/github-builder/.github/workflows/build.yml@3415a188caae9a0da7fba83bc06985776e0b1790 #v1.14.0
+    name: build
+    uses: docker/github-builder/.github/workflows/build.yml@d05aa2abdc70e01efba93e917b2f135d31e5151e #v1.22.0
     needs:
       - build-prepare
     permissions:
@@ -59,9 +84,9 @@ jobs:
       packages: write # required to push to GHCR
     with:
       setup-qemu: true
-      cache: true
-      cache-scope: build
-      cache-mode: max
+      # No layer cache: the image builds quickly, and cached layers can leave
+      # outdated Alpine packages and components in published images. See #2089.
+      cache: false
       fail-fast: true
       context: src
       output: image
@@ -73,13 +98,13 @@ jobs:
         PADD_BRANCH=${{ needs.build-prepare.outputs.components_branch }}
       platforms: linux/amd64,linux/386,linux/arm/v6,linux/arm/v7,linux/arm64,linux/riscv64
       push: ${{ github.event_name != 'pull_request' }}
+      sbom: true
       set-meta-labels: true
       meta-images: |
         pihole/pihole
         ghcr.io/${{ github.repository_owner }}/pihole
       meta-tags: |
-        type=schedule,pattern=nightly
-        type=raw,value=nightly,enable=${{ github.event_name == 'push' }}
+        type=raw,value=nightly,enable=${{ github.ref == 'refs/heads/development' }}
         type=ref,event=tag
       meta-flavor: |
         latest=${{ startsWith(github.ref, 'refs/tags/') }}

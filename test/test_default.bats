@@ -39,6 +39,24 @@ teardown_file() {
     assert_success
 }
 
+@test "The gravity cron job does not write through a symlink in /var/log/pihole" {
+    docker exec "$CONTAINER" sh -c 'echo canary > /root/canary && chmod 0600 /root/canary'
+    docker exec -u pihole "$CONTAINER" ln -sf /root/canary /var/log/pihole/pihole_updateGravity.log
+    # Run the installed line as crond does, i.e., as root
+    docker exec "$CONTAINER" sh -c 'eval "$(crontab -l | grep updateGravity | sed -E "s/^([^ ]+ +){5}//")"' || true
+    run docker exec "$CONTAINER" cat /root/canary
+    assert_output "canary"
+    docker exec "$CONTAINER" rm -f /root/canary /var/log/pihole/pihole_updateGravity.log
+}
+
+@test "The gravity cron job keeps the container environment" {
+    # Gravity's downloads need e.g. http_proxy, run printenv in its place
+    docker exec -e http_proxy=http://proxy.invalid:3128 "$CONTAINER" sh -c 'eval "$(crontab -l | grep updateGravity | sed -E "s/^([^ ]+ +){5}//; s/pihole updateGravity/printenv http_proxy/")"'
+    run docker exec "$CONTAINER" cat /var/log/pihole/pihole_updateGravity.log
+    assert_output "http://proxy.invalid:3128"
+    docker exec "$CONTAINER" rm -f /var/log/pihole/pihole_updateGravity.log
+}
+
 # ---- Web log is tailed to docker log ------------------------------------------------
 
 @test "Web server log is tailed to docker log" {
@@ -55,6 +73,14 @@ teardown_file() {
     assert_output --partial "assigning random password:"
 }
 
+# ---- Gravity database -------------------------------------------------------
+
+@test "Default adlist is added to the gravity database on a fresh volume" {
+    run docker exec "$CONTAINER" sh -c 'pihole-FTL sqlite3 /etc/pihole/gravity.db "SELECT address FROM adlist;"'
+    assert_success
+    assert_output "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+}
+
 # ---- Container services -----------------------------------------------------
 
 @test "crond is running" {
@@ -65,6 +91,13 @@ teardown_file() {
 @test "Logrotate config is installed" {
     run docker exec "$CONTAINER" test -f /etc/logrotate.d/pihole
     assert_success
+}
+
+@test "Logrotate is scheduled without --force" {
+    run docker exec "$CONTAINER" crontab -l
+    assert_success
+    assert_output --partial "/usr/sbin/logrotate /etc/logrotate.d/pihole"
+    refute_output --partial "logrotate --force"
 }
 
 # ---- Default configuration --------------------------------------------------
@@ -88,6 +121,26 @@ teardown_file() {
 @test "/pihole.docker.tag is present" {
     run docker exec "$CONTAINER" test -f /pihole.docker.tag
     assert_success
+}
+
+@test "git trusts the Core and Web repositories for the pihole user" {
+    run docker exec "$CONTAINER" git config --system --get-all safe.directory
+    assert_success
+    assert_line "/etc/.pihole"
+    assert_line "/var/www/html/admin"
+}
+
+@test "updatechecker run as root writes local versions as the pihole user" {
+    run docker exec "$CONTAINER" pihole updatechecker
+    assert_success
+
+    run docker exec "$CONTAINER" stat -c '%a %U' /etc/pihole/versions
+    assert_output "644 pihole"
+
+    run docker exec "$CONTAINER" cat /etc/pihole/versions
+    assert_line --partial "CORE_VERSION="
+    refute_line "CORE_VERSION=null"
+    refute_line "WEB_VERSION=null"
 }
 
 @test "macvendor.db is present" {

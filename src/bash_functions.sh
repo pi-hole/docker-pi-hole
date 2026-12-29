@@ -99,14 +99,15 @@ migrate_gravity() {
     echo "  [i] Gravity migration checks"
     gravityDBfile=$(getFTLConfigValue files.gravity)
 
-    if [[ ! -f /etc/pihole/adlists.list ]]; then
-        echo "  [i] No adlist file found, creating one with a default blocklist"
-        echo "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts" >/etc/pihole/adlists.list
-    fi
-
     if [ ! -f "${gravityDBfile}" ]; then
         echo "  [i] ${gravityDBfile} does not exist (Likely due to a fresh volume). This is a required file for Pi-hole to operate."
-        echo "  [i] Gravity will now be run to create the database"
+        echo "  [i] Creating the gravity database and adding the default blocklist"
+        # Core no longer reads /etc/pihole/adlists.list, so the default adlist
+        # has to be added to the database directly (as the Core installer does).
+        # Call gravity.sh directly: "pihole -g" passes -g on, which breaks --addadlist's argument shifting
+        /opt/pihole/gravity.sh --newdb
+        /opt/pihole/gravity.sh --addadlist "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+        echo "  [i] Gravity will now be run to populate the database"
         pihole -g
     else
         echo "  [i] Existing gravity database found - schema will be upgraded if necessary"
@@ -121,10 +122,6 @@ migrate_gravity() {
 
 # shellcheck disable=SC2034
 ftl_config() {
-
-    # Force a check of pihole-FTL --config, this will read any environment variables and set them in the config file
-    # suppress the output as we don't need to see the default values.
-    getFTLConfigValue >/dev/null
 
     # If FTLCONF_files_macvendor is not set
     if [[ -z "${FTLCONF_files_macvendor:-}" ]]; then
@@ -184,8 +181,16 @@ migrate_v5_configs() {
 setup_web_password() {
     if [ -z "${FTLCONF_webserver_api_password+x}" ] && [ -n "${WEBPASSWORD_FILE}" ] && [ -r "/run/secrets/${WEBPASSWORD_FILE}" ]; then
         echo "  [i] Setting FTLCONF_webserver_api_password from file"
+
+        # Explicitly turn off bash printing when working with secrets
+        { set +x; } 2>/dev/null
+
         FTLCONF_webserver_api_password=$(<"/run/secrets/${WEBPASSWORD_FILE}")
         export FTLCONF_webserver_api_password
+
+        if [ "${PH_VERBOSE:-0}" -gt 0 ]; then
+            set -x
+        fi
     fi
 
     # If FTLCONF_webserver_api_password is not set
