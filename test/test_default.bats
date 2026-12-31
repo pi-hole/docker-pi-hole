@@ -73,6 +73,22 @@ teardown_file() {
     assert_output "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
 }
 
+@test "Gravity runs on an existing database only if it was never completed" {
+    docker exec "$CONTAINER" pihole-FTL sqlite3 /etc/pihole/gravity.db "DELETE FROM info WHERE property = 'updated';"
+    # A failing "timeout" stands for unavailable DNS
+    run docker exec "$CONTAINER" bash -c '. /usr/bin/bash_functions.sh; timeout() { return 1; }; migrate_gravity'
+    assert_success
+    assert_output --partial "Gravity has never been completed and DNS is unavailable"
+
+    run docker exec "$CONTAINER" bash -c '. /usr/bin/bash_functions.sh; migrate_gravity'
+    assert_success
+    assert_output --partial "Gravity has never been completed on this database"
+
+    run docker exec "$CONTAINER" bash -c '. /usr/bin/bash_functions.sh; migrate_gravity'
+    assert_success
+    refute_output --partial "Gravity has never been completed on this database"
+}
+
 # ---- Container services -----------------------------------------------------
 
 @test "crond is running" {

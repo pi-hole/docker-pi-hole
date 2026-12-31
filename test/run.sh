@@ -42,7 +42,9 @@ export CIPLATFORM
 
 TEST_FILES=(
     test_default.bats
+    test_dhcp.bats
     test_env_vars.bats
+    test_read_only.bats
     test_secrets.bats
 )
 

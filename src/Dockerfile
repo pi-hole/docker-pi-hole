@@ -52,7 +52,8 @@ ADD --link --chmod=0755 https://raw.githubusercontent.com/${PADD_FORK}/PADD/${PA
 # if the branch is master we clone the latest tag as sometimes the master branch contains meta changes that have not been tagged
 # (we need to create a new "master" branch to avoid the "detached HEAD" state for the version check to work correctly)
 
-RUN clone_repo() { \
+RUN set -e; \
+    clone_repo() { \
         FORK="$1"; \
         REPO="$2"; \
         BRANCH="$3"; \
@@ -148,6 +149,9 @@ RUN  readelf -h /usr/bin/pihole-FTL || (echo "Error with local FTL binary" && ex
 # Use the appropriate FTL Install stage based on the FTL_SOURCE build-arg
 FROM ${FTL_SOURCE}-ftl-install AS final
 
-HEALTHCHECK CMD dig -p $(pihole-FTL --config dns.port) +short +norecurse +retry=0 @127.0.0.1 pi.hole || exit 1
+# With dns.port = 0 the DNS server is disabled, only check that FTL is running
+HEALTHCHECK CMD port=$(pihole-FTL --config dns.port); \
+    if [ "$port" = 0 ]; then pgrep -x pihole-FTL >/dev/null; \
+    else dig -p "$port" +short +norecurse +retry=0 @127.0.0.1 pi.hole; fi || exit 1
 
 ENTRYPOINT ["start.sh"]
