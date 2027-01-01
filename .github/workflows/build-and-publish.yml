@@ -64,10 +64,10 @@ jobs:
       # from the API still fails the job.
       - run: |
           gh workflow run build-and-publish.yml --ref development
-          beta="$(gh api "repos/${GH_REPO}/git/matching-refs/heads/beta/v7.0" \
-            --jq '.[] | select(.ref == "refs/heads/beta/v7.0") | .ref')"
+          beta="$(gh api "repos/${GH_REPO}/git/matching-refs/heads/release/v7.0" \
+            --jq '.[] | select(.ref == "refs/heads/release/v7.0") | .ref')"
           if [ -n "${beta}" ]; then
-            gh workflow run build-and-publish.yml --ref beta/v7.0
+            gh workflow run build-and-publish.yml --ref release/v7.0
           fi
         env:
           GH_TOKEN: ${{ github.token }}
