@@ -49,16 +49,26 @@ jobs:
       - name: Test
         run: bash test/run.sh
 
-  # Scheduled runs always start on the default branch, but the nightly image
-  # has to be built from the development Dockerfile to match its components.
+  # Scheduled runs always start on the default branch, but the nightly and beta
+  # images have to be built from their own branch's Dockerfile to match their
+  # components.
   nightly:
     name: Dispatch nightly build
     if: github.event_name == 'schedule'
     runs-on: ubuntu-slim
     permissions:
-      actions: write # to dispatch this workflow on the development branch
+      actions: write # to dispatch this workflow on the other branches
+      contents: read # to check whether the beta branch exists
     steps:
-      - run: gh workflow run build-and-publish.yml --ref development
+      # matching-refs returns an empty list for a missing branch, so any error
+      # from the API still fails the job.
+      - run: |
+          gh workflow run build-and-publish.yml --ref development
+          beta="$(gh api "repos/${GH_REPO}/git/matching-refs/heads/beta/v7.0" \
+            --jq '.[] | select(.ref == "refs/heads/beta/v7.0") | .ref')"
+          if [ -n "${beta}" ]; then
+            gh workflow run build-and-publish.yml --ref beta/v7.0
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
