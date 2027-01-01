@@ -35,6 +35,13 @@ start() {
     # If PIHOLE_UID is set, modify the pihole user's id to match
     set_uid_gid
 
+    # Hand the config directory to pihole before writing to it, as the prestart
+    # script does later. The writes run as the FTL user
+    chown -R pihole:pihole /etc/pihole /var/log/pihole
+
+    # Without capabilities on the binary the FTL user cannot run pihole-FTL
+    fix_capabilities
+
     # Configure FTL with any environment variables if needed
     echo "  [i] Starting FTL configuration"
     ftl_config
@@ -52,7 +59,6 @@ start() {
     # Run the post stop script to cleanup any remaining artifacts from a previous run
     sh /opt/pihole/pihole-FTL-poststop.sh
 
-    fix_capabilities
     sh /opt/pihole/pihole-FTL-prestart.sh
 
     # Get the FTL and web server log file path from the config
@@ -77,7 +83,7 @@ start() {
     CAPSH_PID=$!
 
     # Wait for FTL to start by monitoring the FTL log file for the "FTL started" line
-    if ! timeout 30 tail -F -c +$((FTLstartFrom + 1)) -- "${FTLlogFile}" | grep -q '########## FTL started'; then
+    if ! as_ftl_user timeout 30 tail -F -c +$((FTLstartFrom + 1)) -- "${FTLlogFile}" | grep -q '########## FTL started'; then
         echo "  [!] ERROR: Did not find 'FTL started' message in ${FTLlogFile} in 30 seconds, stopping container"
         exit 1
     fi
@@ -91,13 +97,13 @@ start() {
 
     if [ "${TAIL_FTL_LOG:-1}" -eq 1 ]; then
         # Start tailing the FTL log file from the EOF position we recorded on container start
-        tail -F -c +$((FTLstartFrom + 1)) -- "${FTLlogFile}" &
+        as_ftl_user tail -F -c +$((FTLstartFrom + 1)) -- "${FTLlogFile}" &
     else
         echo "  [i] FTL log output is disabled. Remove the Environment variable TAIL_FTL_LOG, or set it to 1 to enable FTL log output."
     fi
     if [ "${TAIL_WEB_LOG:-1}" -eq 1 ]; then
         # Start tailing the web server log file from the EOF position we recorded on container start
-        tail -F -c +$((WEBstartFrom + 1)) -- "${WEBlogFile}" &
+        as_ftl_user tail -F -c +$((WEBstartFrom + 1)) -- "${WEBlogFile}" &
     else
         echo "  [i] Web server log output is disabled. Remove the Environment variable TAIL_WEB_LOG, or set it to 1 to enable web server log output."
     fi

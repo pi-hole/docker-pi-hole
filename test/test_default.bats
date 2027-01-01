@@ -183,6 +183,41 @@ teardown_file() {
     assert_output --partial "cap_net_raw"
 }
 
+@test "Container starts without CAP_DAC_OVERRIDE" {
+    # The FTL log is not readable by others, so root cannot follow it without this capability
+    local container
+    container=$(start_container --cap-drop ALL \
+        --cap-add CHOWN --cap-add KILL --cap-add NET_BIND_SERVICE \
+        --cap-add SETFCAP --cap-add SETGID --cap-add SETUID)
+    run wait_for_log "$container" "########## FTL started"
+    assert_success
+
+    # The config has to be readable, otherwise no upstreams are set and every
+    # restart tries to assign a new password
+    docker restart "$container"
+    sleep 20
+    run docker exec -u pihole "$container" pihole-FTL --config -q dns.upstreams
+    assert_output --partial "8.8.8.8"
+    run bash -c "docker logs $container 2>&1 | grep -c 'assigning random password'"
+    assert_output "1"
+
+    # Run the installed logrotate line as crond does, i.e., as root
+    run docker exec "$container" sh -c 'eval "$(crontab -l | grep logrotate | sed -E "s/^([^ ]+ +){5}//; s/--state/--force --state/")"'
+    assert_success
+    run docker exec "$container" test -f /var/log/pihole/FTL.log.1
+    assert_success
+
+    docker rm -f "$container" > /dev/null
+}
+
+@test "The FTL log is followed when FTL runs as root" {
+    local container
+    container=$(start_container -e DNSMASQ_USER=root)
+    run wait_for_log "$container" "########## FTL started"
+    docker rm -f "$container" > /dev/null
+    assert_success
+}
+
 # ---- FTL shutdown (DO THIS LAST!)---------------------------------------------
 
 @test "FTL starts up and shuts down cleanly" {
