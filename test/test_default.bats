@@ -191,6 +191,9 @@ teardown_file() {
         --cap-add SETFCAP --cap-add SETGID --cap-add SETUID)
     run wait_for_log "$container" "########## FTL started"
     assert_success
+    # The web server log is followed as well
+    run wait_for_log "$container" "Initializing HTTP server on ports"
+    assert_success
 
     # The config has to be readable, otherwise no upstreams are set and every
     # restart tries to assign a new password
