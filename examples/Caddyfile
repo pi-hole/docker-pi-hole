@@ -1,5 +1,5 @@
 pihole-dev.lab {
   tls internal
   redir / /admin
-  reverse_proxy pihole:8081
+  reverse_proxy pihole:80
 }

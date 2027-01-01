@@ -23,8 +23,11 @@ services:
       - caddy
     container_name: pihole
     image: pihole/pihole:latest
+    networks:
+      - default
+      - caddy-net # Caddy reaches Pi-hole through this network
     ports:
-      - "8081:80/tcp" # Pi-hole web admin interface, proxied through Caddy (configure port in Caddyfile)
+      - "8081:80/tcp" # Pi-hole web admin interface, also available through Caddy
       # Following are NOT proxied through Caddy, bound to host net instead:
       - "53:53/udp"
       - "53:53/tcp"
@@ -35,6 +38,8 @@ services:
       TZ: 'Europe/London'
       # Set a password to access the web interface. Not setting one will result in a random password being assigned
       FTLCONF_webserver_api_password: 'correct horse battery staple'
+      # If using Docker's default `bridge` network setting the dns listening mode should be set to 'ALL'
+      FTLCONF_dns_listeningMode: 'ALL'
     # Volumes store your data between container upgrades
     volumes:
       # For persisting Pi-hole's databases and common configuration file

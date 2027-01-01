@@ -104,7 +104,7 @@ while [[ $# -gt 0 ]]; do
         ;;
     -p | --paddbranch)
         PADD_BRANCH="$2"
-        check_branch_exists "padd" "$PADD_BRANCH"
+        check_branch_exists "padd" "$PADD_BRANCH" "$PADD_FORK"
         BUILD_ARGS+=(--build-arg "PADD_BRANCH=$PADD_BRANCH")
         shift
         shift

@@ -116,6 +116,17 @@ migrate_gravity() {
         local upgradeOutput
         upgradeOutput=$(upgrade_gravityDB "${gravityDBfile}" "/etc/pihole")
         printf "%b" "${upgradeOutput}\\n" | sed 's/^/     /'
+
+        # The "updated" timestamp is only set by a completed gravity run
+        if [[ -z $(pihole-FTL sqlite3 -ni "${gravityDBfile}" "SELECT value FROM info WHERE property = 'updated';") ]]; then
+            # Without DNS, gravity would delay the start of FTL by several minutes and fail
+            if timeout 4 getent hosts raw.githubusercontent.com >/dev/null; then
+                echo "  [i] Gravity has never been completed on this database, running it now"
+                pihole -g
+            else
+                echo "  [!] Gravity has never been completed and DNS is unavailable. Run 'pihole -g' once DNS works"
+            fi
+        fi
     fi
     echo ""
 }
@@ -133,7 +144,8 @@ ftl_config() {
     # If getFTLConfigValue "dns.upstreams" returns [], default to Google's DNS server
     if [[ $(getFTLConfigValue "dns.upstreams") == "[]" ]]; then
         echo "  [i] No DNS upstream set in environment or config file, defaulting to Google DNS"
-        setFTLConfigValue "dns.upstreams" "[\"8.8.8.8\", \"8.8.4.4\"]"
+        # If the config file is read-only, use the environment but keep a value the user has set there
+        setFTLConfigValue "dns.upstreams" "[\"8.8.8.8\", \"8.8.4.4\"]" || export FTLCONF_dns_upstreams="${FTLCONF_dns_upstreams-8.8.8.8;8.8.4.4}"
     fi
 
     setup_web_password
@@ -208,7 +220,8 @@ setup_web_password() {
             # Explicitly turn off bash printing when working with secrets
             { set +x; } 2>/dev/null
 
-            pihole-FTL --config webserver.api.password "$RANDOMPASSWORD" >/dev/null
+            # The environment is used when the config file is read-only (misc.readOnly)
+            pihole-FTL --config webserver.api.password "$RANDOMPASSWORD" >/dev/null || export FTLCONF_webserver_api_password="$RANDOMPASSWORD"
 
             # To avoid printing this if conditional in bash debug, turn off  debug above..
             # then re-enable debug if necessary (more code but cleaner printed output)
@@ -243,11 +256,12 @@ fix_capabilities() {
 
         setcap "${CAP_STR:1}"+ep "$(which pihole-FTL)" || ret=$?
 
-        if [[ $DHCP_READY == false ]] && [[ $FTLCONF_dhcp_active == true ]]; then
+        if [[ $DHCP_READY == false ]] && [[ $(getFTLConfigValue dhcp.active) == true ]]; then
             # DHCP is requested but NET_ADMIN is not available.
             echo "ERROR: DHCP requested but NET_ADMIN is not available. DHCP will not be started."
             echo "      Please add cap_net_admin to the container's capabilities or disable DHCP."
-            setFTLConfigValue dhcp.active false
+            # Override the environment if the value is forced there or the config file is read-only
+            setFTLConfigValue dhcp.active false || export FTLCONF_dhcp_active=false
         fi
 
         if [[ $ret -ne 0 && "${DNSMASQ_USER:-pihole}" != "root" ]]; then
