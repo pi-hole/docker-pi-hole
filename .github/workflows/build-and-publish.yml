@@ -6,7 +6,7 @@ on:
   push:
     branches:
       - development
-      - beta/v7.0
+      - release/v7.0
   release:
     types: [published]
   pull_request:
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  components_branch: ${{ github.event_name == 'release' && 'master' || github.ref == 'refs/heads/beta/v7.0' && 'beta/v7.0' || 'development' }}
+  components_branch: ${{ github.event_name == 'release' && 'master' || github.ref == 'refs/heads/release/v7.0' && 'release/v7.0' || 'development' }}
 
 jobs:
   test:
@@ -65,10 +65,10 @@ jobs:
       # from the API still fails the job.
       - run: |
           gh workflow run build-and-publish.yml --ref development
-          beta="$(gh api "repos/${GH_REPO}/git/matching-refs/heads/beta/v7.0" \
-            --jq '.[] | select(.ref == "refs/heads/beta/v7.0") | .ref')"
+          beta="$(gh api "repos/${GH_REPO}/git/matching-refs/heads/release/v7.0" \
+            --jq '.[] | select(.ref == "refs/heads/release/v7.0") | .ref')"
           if [ -n "${beta}" ]; then
-            gh workflow run build-and-publish.yml --ref beta/v7.0
+            gh workflow run build-and-publish.yml --ref release/v7.0
           fi
         env:
           GH_TOKEN: ${{ github.token }}
@@ -106,7 +106,7 @@ jobs:
         FTL_BRANCH=${{ needs.build-prepare.outputs.components_branch }}
         CORE_BRANCH=${{ needs.build-prepare.outputs.components_branch }}
         WEB_BRANCH=${{ needs.build-prepare.outputs.components_branch }}
-        PADD_BRANCH=${{ needs.build-prepare.outputs.components_branch == 'beta/v7.0' && 'development' || needs.build-prepare.outputs.components_branch }}
+        PADD_BRANCH=${{ needs.build-prepare.outputs.components_branch == 'release/v7.0' && 'development' || needs.build-prepare.outputs.components_branch }}
       platforms: linux/amd64,linux/386,linux/arm/v6,linux/arm/v7,linux/arm64,linux/riscv64
       push: ${{ github.event_name != 'pull_request' }}
       sbom: true
@@ -116,7 +116,7 @@ jobs:
         ghcr.io/${{ github.repository_owner }}/pihole
       meta-tags: |
         type=raw,value=nightly,enable=${{ github.ref == 'refs/heads/development' }}
-        type=raw,value=beta-v7,enable=${{ github.ref == 'refs/heads/beta/v7.0' }}
+        type=raw,value=beta-v7,enable=${{ github.ref == 'refs/heads/release/v7.0' }}
         type=ref,event=tag
       meta-flavor: |
         latest=${{ startsWith(github.ref, 'refs/tags/') }}
