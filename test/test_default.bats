@@ -65,6 +65,39 @@ teardown_file() {
     assert_output --partial "Initializing HTTP server on ports"
 }
 
+# ---- Log files ---------------------------------------------------------------
+
+@test "A fresh start has no errors about missing log files" {
+    run docker logs "$CONTAINER"
+    assert_success
+    refute_output --partial "cannot statx"
+    refute_output --partial "cannot open"
+}
+
+@test "A log path set to /dev/null keeps its permissions" {
+    local container
+    container=$(start_container -e FTLCONF_files_log_webserver=/dev/null)
+    wait_for_log "$container" "########## FTL started"
+    run docker exec "$container" stat -c '%U:%G %a' /dev/null
+    docker rm -f "$container" > /dev/null
+    assert_output "root:root 666"
+}
+
+@test "Log files are not created through a symlink in /var/log/pihole" {
+    local volume container
+    volume=$(docker volume create)
+    docker run --rm --entrypoint ln -v "$volume:/var/log/pihole" pihole:test \
+        -s /etc/planted /var/log/pihole/FTL.log
+    container=$(start_container -v "$volume:/var/log/pihole")
+    # FTL cannot write this log, so the container gives up after 30 seconds
+    run wait_for_log "$container" "Did not find 'FTL started'"
+    assert_success
+    run docker cp "$container:/etc/planted" -
+    docker rm -f "$container" > /dev/null
+    docker volume rm "$volume" > /dev/null
+    assert_failure
+}
+
 # ---- Web password setup -----------------------------------------------------
 
 @test "Random password is assigned on fresh start" {
