@@ -59,6 +59,15 @@ start() {
     FTLlogFile=$(getFTLConfigValue files.log.ftl)
     WEBlogFile=$(getFTLConfigValue files.log.webserver)
 
+    # Create missing log files
+    for logfile in "${FTLlogFile}" "${WEBlogFile}"; do
+        if ! [ -f "${logfile}" ]; then
+            touch "${logfile}"
+            chown pihole:pihole "${logfile}"
+            chmod 640 "${logfile}"
+        fi
+    done
+
     # Get the EOF position of the FTL and web server log file so that we can tail from there later.
     local FTLstartFrom WEBstartFrom
     FTLstartFrom=$(stat -c%s "${FTLlogFile}")
