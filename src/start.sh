@@ -59,6 +59,17 @@ start() {
     FTLlogFile=$(getFTLConfigValue files.log.ftl)
     WEBlogFile=$(getFTLConfigValue files.log.webserver)
 
+    # Create missing log files, so that stat and tail below can open them. Do this
+    # as the user FTL runs as: /var/log/pihole belongs to pihole, so root would
+    # follow a symlink planted there and create its target
+    local logfile ftlUser="${DNSMASQ_USER:-pihole}"
+    for logfile in "${FTLlogFile}" "${WEBlogFile}"; do
+        # Leave anything that is already there alone, e.g. /dev/null
+        [[ -e "${logfile}" || -L "${logfile}" ]] && continue
+        setpriv --reuid="${ftlUser}" --regid="$(id -g "${ftlUser}")" --init-groups -- \
+            sh -c 'umask 027; touch -- "$1"' sh "${logfile}"
+    done
+
     # Get the EOF position of the FTL and web server log file so that we can tail from there later.
     local FTLstartFrom WEBstartFrom
     FTLstartFrom=$(stat -c%s "${FTLlogFile}")
