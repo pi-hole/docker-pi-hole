@@ -1,3 +1,3 @@
 59 1  * * 0 setpriv --reuid=pihole --regid=pihole --init-groups env USER=pihole HOME=/home/pihole sh -c 'PATH="$PATH:/usr/sbin:/usr/local/bin/" pihole updateGravity >/var/log/pihole/pihole_updateGravity.log || cat /var/log/pihole/pihole_updateGravity.log'
-00 00 * * * /usr/sbin/logrotate /etc/logrotate.d/pihole
+00 00 * * * setpriv --reuid="${DNSMASQ_USER:-pihole}" --regid="$(id -g "${DNSMASQ_USER:-pihole}")" --init-groups /usr/sbin/logrotate /etc/logrotate.d/pihole --state /var/log/pihole/logrotate.state
 59 17 * * * PATH="$PATH:/usr/sbin:/usr/local/bin/" pihole updatechecker

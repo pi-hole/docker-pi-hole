@@ -6,13 +6,24 @@
 # . /opt/pihole/utils.sh
 
 #######################
+# runs a command as the user FTL runs as
+#
+# FTL's files are not readable by others, so without CAP_DAC_OVERRIDE root
+# cannot work with them
+#######################
+as_ftl_user() {
+    local user="${DNSMASQ_USER:-pihole}"
+    setpriv --reuid="${user}" --regid="$(id -g "${user}")" --init-groups -- "$@"
+}
+
+#######################
 # returns value from FTLs config file using pihole-FTL --config
 #
 # Takes one argument: key
 # Example getFTLConfigValue dns.piholePTR
 #######################
 getFTLConfigValue() {
-    pihole-FTL --config -q "${1}"
+    as_ftl_user pihole-FTL --config -q "${1}"
 }
 
 #######################
@@ -25,7 +36,7 @@ getFTLConfigValue() {
 # setFTLConfigValue dns.upstreams '[ "8.8.8.8" , "8.8.4.4" ]'
 #######################
 setFTLConfigValue() {
-    pihole-FTL --config "${1}" "${2}" >/dev/null
+    as_ftl_user pihole-FTL --config "${1}" "${2}" >/dev/null
 }
 
 set_uid_gid() {
@@ -105,24 +116,23 @@ migrate_gravity() {
         # Core no longer reads /etc/pihole/adlists.list, so the default adlist
         # has to be added to the database directly (as the Core installer does).
         # Call gravity.sh directly: "pihole -g" passes -g on, which breaks --addadlist's argument shifting
-        /opt/pihole/gravity.sh --newdb
-        /opt/pihole/gravity.sh --addadlist "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+        as_ftl_user /opt/pihole/gravity.sh --newdb
+        as_ftl_user /opt/pihole/gravity.sh --addadlist "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
         echo "  [i] Gravity will now be run to populate the database"
-        pihole -g
+        as_ftl_user pihole -g
     else
         echo "  [i] Existing gravity database found - schema will be upgraded if necessary"
         # source the migration script and run the upgrade function
-        source /etc/.pihole/advanced/Scripts/database_migration/gravity-db.sh
         local upgradeOutput
-        upgradeOutput=$(upgrade_gravityDB "${gravityDBfile}" "/etc/pihole")
+        upgradeOutput=$(as_ftl_user bash -c 'source /etc/.pihole/advanced/Scripts/database_migration/gravity-db.sh; upgrade_gravityDB "$1" /etc/pihole' bash "${gravityDBfile}")
         printf "%b" "${upgradeOutput}\\n" | sed 's/^/     /'
 
         # The "updated" timestamp is only set by a completed gravity run
-        if [[ -z $(pihole-FTL sqlite3 -ni "${gravityDBfile}" "SELECT value FROM info WHERE property = 'updated';") ]]; then
+        if [[ -z $(as_ftl_user pihole-FTL sqlite3 -ni "${gravityDBfile}" "SELECT value FROM info WHERE property = 'updated';") ]]; then
             # Without DNS, gravity would delay the start of FTL by several minutes and fail
             if timeout 4 getent hosts raw.githubusercontent.com >/dev/null; then
                 echo "  [i] Gravity has never been completed on this database, running it now"
-                pihole -g
+                as_ftl_user pihole -g
             else
                 echo "  [!] Gravity has never been completed and DNS is unavailable. Run 'pihole -g' once DNS works"
             fi
@@ -208,7 +218,7 @@ setup_web_password() {
     # If FTLCONF_webserver_api_password is not set
     if [ -z "${FTLCONF_webserver_api_password+x}" ]; then
         # Is this already set to something other than blank (default) in FTL's config file? (maybe in a volume mount)
-        if [[ $(pihole-FTL --config webserver.api.pwhash) ]]; then
+        if [[ $(getFTLConfigValue webserver.api.pwhash) ]]; then
             echo "  [i] Password already set in config file"
             return
         else
@@ -221,7 +231,7 @@ setup_web_password() {
             { set +x; } 2>/dev/null
 
             # The environment is used when the config file is read-only (misc.readOnly)
-            pihole-FTL --config webserver.api.password "$RANDOMPASSWORD" >/dev/null || export FTLCONF_webserver_api_password="$RANDOMPASSWORD"
+            setFTLConfigValue webserver.api.password "$RANDOMPASSWORD" || export FTLCONF_webserver_api_password="$RANDOMPASSWORD"
 
             # To avoid printing this if conditional in bash debug, turn off  debug above..
             # then re-enable debug if necessary (more code but cleaner printed output)
@@ -256,12 +266,14 @@ fix_capabilities() {
 
         setcap "${CAP_STR:1}"+ep "$(which pihole-FTL)" || ret=$?
 
-        if [[ $DHCP_READY == false ]] && [[ $(getFTLConfigValue dhcp.active) == true ]]; then
+        if [[ $DHCP_READY == false ]] && [[ ${FTLCONF_dhcp_active:-$(getFTLConfigValue dhcp.active)} == true ]]; then
             # DHCP is requested but NET_ADMIN is not available.
             echo "ERROR: DHCP requested but NET_ADMIN is not available. DHCP will not be started."
             echo "      Please add cap_net_admin to the container's capabilities or disable DHCP."
             # Override the environment if the value is forced there or the config file is read-only
             setFTLConfigValue dhcp.active false || export FTLCONF_dhcp_active=false
+            # Without a config file yet, the write above cannot tell that the environment forces the value
+            [[ -z ${FTLCONF_dhcp_active+x} ]] || export FTLCONF_dhcp_active=false
         fi
 
         if [[ $ret -ne 0 && "${DNSMASQ_USER:-pihole}" != "root" ]]; then
